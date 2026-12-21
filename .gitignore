@@ -1,0 +1,4 @@
+k8s/gke/secret.env
+k8s/gke/kustomization.yaml
+__pycache__/
+.pytest_cache/

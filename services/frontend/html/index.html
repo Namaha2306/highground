@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HighGround · Brisbane flood response</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h1>HighGround</h1>
+        <p>Brisbane community flood response</p>
+      </div>
+    </div>
+    <div class="account" id="account">
+      <button class="btn btn-solid" id="open-login" type="button">Log in</button>
+    </div>
+  </header>
+
+  <section class="gauges" aria-label="Current situation">
+    <div class="gauge"><span class="gauge-num" id="g-hazards">–</span><span class="gauge-label">active hazards</span></div>
+    <div class="gauge"><span class="gauge-num warn" id="g-needhelp">–</span><span class="gauge-label">people need help</span></div>
+    <div class="gauge"><span class="gauge-num" id="g-open">–</span><span class="gauge-label">open help requests</span></div>
+    <div class="gauge"><span class="gauge-num ok" id="g-safe">–</span><span class="gauge-label">checked in safe</span></div>
+  </section>
+
+  <aside class="contacts" id="contacts" hidden>
+    <strong>Emergency numbers</strong>
+    <span>Life-threatening: <b>000</b></span>
+    <span>SES flood &amp; storm help: <b>132 500</b></span>
+    <span>Energex power faults: <b>13 19 62</b></span>
+    <span>Brisbane City Council: <b>(07) 3403 8888</b></span>
+  </aside>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" role="tab" data-tab="hazards" type="button">Hazard map</button>
+    <button class="tab" role="tab" data-tab="safety" type="button">Safety check-in</button>
+    <button class="tab" role="tab" data-tab="help" type="button">Help board</button>
+  </nav>
+
+  <main>
+    <!-- 1. Hazards -->
+    <section class="panel" id="tab-hazards">
+      <div class="map-layout">
+        <div id="map" aria-label="Map of reported hazards"></div>
+        <div class="side">
+          <form class="card form" id="hazard-form">
+            <h2>Report a hazard</h2>
+            <p class="hint" id="pin-hint">Click the map to pin the exact spot, or just pick the suburb.</p>
+            <label>Type
+              <select id="hz-type" required></select>
+            </label>
+            <div class="row">
+              <label>Suburb <select id="hz-suburb" class="suburb-select" required></select></label>
+              <label>Severity
+                <select id="hz-severity">
+                  <option value="1">1 · Low</option>
+                  <option value="2" selected>2 · Medium</option>
+                  <option value="3">3 · High</option>
+                </select>
+              </label>
+            </div>
+            <label>What can you see?
+              <textarea id="hz-desc" rows="2" maxlength="300" placeholder="e.g. Water over the road at the creek crossing" required></textarea>
+            </label>
+            <button class="btn btn-solid" type="submit">Report hazard</button>
+          </form>
+
+          <div class="filters">
+            <select id="f-suburb" class="suburb-select" aria-label="Filter by suburb"><option value="">All suburbs</option></select>
+            <select id="f-type" aria-label="Filter by type"><option value="">All types</option></select>
+            <label class="check"><input type="checkbox" id="f-cleared"> Show cleared</label>
+          </div>
+          <ul class="list" id="hazard-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Safety -->
+    <section class="panel" id="tab-safety" hidden>
+      <div class="two-col">
+        <form class="card form" id="checkin-form">
+          <h2>Let people know you're OK</h2>
+          <p class="hint">Your status replaces your last one, so family always sees the latest.</p>
+          <div class="status-choices" role="radiogroup" aria-label="Your status">
+            <label class="choice safe"><input type="radio" name="status" value="safe" checked><span>I'm safe</span></label>
+            <label class="choice evac"><input type="radio" name="status" value="evacuated"><span>Evacuated</span></label>
+            <label class="choice need"><input type="radio" name="status" value="need_help"><span>I need help</span></label>
+          </div>
+          <label>Note (optional)
+            <input id="ck-note" maxlength="200" placeholder="e.g. Staying with my sister in Kenmore">
+          </label>
+          <button class="btn btn-solid" type="submit">Check in</button>
+          <p class="mine" id="my-checkin"></p>
+        </form>
+        <div>
+          <div class="filters">
+            <input id="ck-search" type="search" placeholder="Search a name or suburb" aria-label="Search check-ins">
+            <select id="ck-filter" aria-label="Filter by status">
+              <option value="">Everyone</option>
+              <option value="need_help">Needs help</option>
+              <option value="safe">Safe</option>
+              <option value="evacuated">Evacuated</option>
+            </select>
+          </div>
+          <ul class="list" id="checkin-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Help -->
+    <section class="panel" id="tab-help" hidden>
+      <div class="two-col">
+        <form class="card form" id="help-form">
+          <h2>Ask for help</h2>
+          <p class="hint">Volunteers nearby will see your request and can claim it.</p>
+          <label>What do you need?
+            <select id="hp-kind" required></select>
+          </label>
+          <div class="row">
+            <label>Suburb <select id="hp-suburb" class="suburb-select" required></select></label>
+            <label>People <input id="hp-people" type="number" min="1" max="50" value="1"></label>
+          </div>
+          <label>Details
+            <textarea id="hp-details" rows="2" maxlength="300" placeholder="e.g. 20 sandbags for the garage door" required></textarea>
+          </label>
+          <button class="btn btn-solid" type="submit">Post request</button>
+        </form>
+        <div>
+          <div class="filters">
+            <select id="hp-filter" aria-label="Filter requests">
+              <option value="">Open and claimed</option>
+              <option value="open">Open only</option>
+              <option value="done">Done</option>
+              <option value="all">All</option>
+            </select>
+          </div>
+          <ul class="list" id="help-list"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="served">
+    <span class="version" id="version"></span>
+    <span class="served-title">Recent requests served by</span>
+    <ol id="served-log" aria-live="polite"></ol>
+  </footer>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <dialog id="auth-dialog">
+    <form method="dialog" class="form" id="auth-form">
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" data-mode="login">Log in</button>
+        <button type="button" class="auth-tab" data-mode="register">Create account</button>
+      </div>
+      <label class="reg-only" hidden>Name <input id="au-name" maxlength="60" autocomplete="name"></label>
+      <label>Email <input id="au-email" type="email" maxlength="120" autocomplete="email" required></label>
+      <label>Password <input id="au-password" type="password" minlength="8" autocomplete="current-password" required></label>
+      <label class="reg-only" hidden>Your suburb <select id="au-suburb" class="suburb-select"></select></label>
+      <p class="hint">Demo account: <b>demo@highground.app</b> / <b>flood2026</b></p>
+      <p class="error" id="auth-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="auth-cancel">Cancel</button>
+        <button type="submit" class="btn btn-solid" id="auth-submit">Log in</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

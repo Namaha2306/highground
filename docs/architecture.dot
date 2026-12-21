@@ -1,0 +1,37 @@
+digraph HighGround {
+  graph [rankdir=TB, fontname="Arial", fontsize=13, nodesep=0.3, ranksep=0.42, bgcolor="white", pad=0.15];
+  node  [shape=box, style="rounded,filled", fontname="Arial", fontsize=13, color="#14323f", fillcolor="#ffffff", penwidth=1.3];
+  edge  [fontname="Arial", fontsize=11, color="#14323f", arrowsize=0.7];
+
+  users [label="Residents &\nvolunteers\n(browser / phone)", shape=box, style="rounded,filled", fillcolor="#fff4e6", color="#e8590c"];
+  lb    [label="GCP Network\nLoad Balancer\n(public IP)", fillcolor="#e8590c", fontcolor="white", color="#e8590c"];
+  ar    [label="Artifact Registry\n(container images)", fillcolor="#f3f1ec", style="rounded,filled,dashed"];
+
+  subgraph cluster_gke {
+    label="Google Kubernetes Engine (Standard, zonal, 3–5 × e2-medium nodes, australia-southeast1)";
+    labeljust="l"; labelloc="b"; fontsize=13; fontcolor="#14323f"; style="rounded,filled"; fillcolor="#eef3f5"; color="#14323f";
+
+    fe [label="frontend Deployment\nnginx: web UI + API gateway\n2–6 pods (HPA)"];
+
+    subgraph cluster_svc {
+      label="";
+      labelloc="b"; fontsize=12; style="rounded,dashed"; color="#5f6b70"; fillcolor="#eef3f5";
+      auth    [label="auth\nregister · login (JWT)\n2 pods"];
+      hazards [label="hazards\nreport · map · confirm · clear\n2–6 pods (HPA)"];
+      safety  [label="safety\n\"I'm safe\" check-ins\n2 pods"];
+      help    [label="help\nrequests · volunteer claims\n2 pods"];
+    }
+
+    mongo [label="MongoDB replica set ×3\n(1 primary + 2 secondaries)\n1 database per service\n5 GB disk per member", shape=cylinder, fillcolor="#14323f", fontcolor="white"];
+  }
+
+  {rank=same; users; ar;}
+  users -> lb [label="HTTP"];
+  lb -> fe [label="spreads users\nacross pods"];
+  fe -> auth    [label="/api/auth"];
+  fe -> hazards [label="/api/hazards"];
+  fe -> safety  [label="/api/checkins"];
+  fe -> help    [label="/api/help"];
+  auth -> mongo; hazards -> mongo; safety -> mongo; help -> mongo;
+  ar -> fe [style=dashed, label="image pull\n(rolling update v1→v2)", color="#5f6b70", fontcolor="#5f6b70"];
+}

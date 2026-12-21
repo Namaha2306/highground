@@ -1,0 +1,44 @@
+# Quick local run WITHOUT Kubernetes (for developing and testing the app itself).
+#   docker compose up -d --build      then open http://localhost:8080
+# The real deployment (scaling, rolling updates, load balancing) uses k8s/.
+services:
+  mongo:
+    image: mongo:7.0
+    volumes:
+      - mongo-data:/data/db
+
+  auth:
+    build: {context: ./services, dockerfile: python.Dockerfile, args: {SERVICE: auth}}
+    image: highground-auth:v1
+    environment: &env
+      MONGO_URL: mongodb://mongo:27017
+      JWT_SECRET: local-development-only-secret
+    depends_on: [mongo]
+
+  hazards:
+    build: {context: ./services, dockerfile: python.Dockerfile, args: {SERVICE: hazards}}
+    image: highground-hazards:v1
+    environment: *env
+    depends_on: [mongo]
+
+  safety:
+    build: {context: ./services, dockerfile: python.Dockerfile, args: {SERVICE: safety}}
+    image: highground-safety:v1
+    environment: *env
+    depends_on: [mongo]
+
+  help:
+    build: {context: ./services, dockerfile: python.Dockerfile, args: {SERVICE: help}}
+    image: highground-help:v1
+    environment: *env
+    depends_on: [mongo]
+
+  frontend:
+    build: {context: ./services/frontend, args: {APP_VERSION: v1}}
+    image: highground-frontend:v1
+    ports:
+      - "8080:80"
+    depends_on: [auth, hazards, safety, help]
+
+volumes:
+  mongo-data:

@@ -1,0 +1,74 @@
+# safety microservice: "I'm safe" / "I need help" check-ins and the searchable safety board.
+# Deployment = keeps 2+ identical pods running; Service = one stable address
+# ("safety:5000") that load-balances across all ready pods.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: safety
+  labels: {app: safety, tier: backend}
+spec:
+  replicas: 2                     # two copies: one pod can fail and the service stays up
+  revisionHistoryLimit: 5         # keep old versions so we can roll back
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1                 # start 1 new pod before removing an old one
+      maxUnavailable: 0           # never drop below the desired number of pods (zero downtime)
+  selector:
+    matchLabels: {app: safety}
+  template:
+    metadata:
+      labels: {app: safety, tier: backend}
+    spec:
+      affinity:
+        podAntiAffinity:          # prefer putting replicas on different nodes (survive a node failure)
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {app: safety}
+      containers:
+        - name: safety
+          image: highground-safety:v1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5000
+          env:
+            - name: POD_NAME      # shown in the UI so you can see which replica answered
+              valueFrom:
+                fieldRef: {fieldPath: metadata.name}
+            - name: SERVICE_VERSION
+              value: v1
+            - name: MONGO_URL
+              valueFrom:
+                configMapKeyRef: {name: highground-config, key: MONGO_URL}
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef: {name: highground-secrets, key: JWT_SECRET}
+          readinessProbe:         # only send traffic once the pod can reach MongoDB
+            httpGet: {path: /healthz, port: 5000}
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:          # restart the container only if the process really hangs
+            httpGet: {path: /livez, port: 5000}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:              # requests are needed for the autoscaler's CPU %
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: safety
+  labels: {app: safety}
+spec:
+  type: ClusterIP                 # internal only: reached through the frontend gateway
+  selector: {app: safety}
+  ports:
+    - port: 5000
+      targetPort: 5000

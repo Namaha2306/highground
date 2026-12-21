@@ -1,0 +1,12 @@
+# Laptop deployment (Docker Desktop's built-in Kubernetes).
+# Uses the images you built locally with scripts/1_build_images.sh.
+#   kubectl apply -k k8s/local
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+namespace: highground
+secretGenerator:
+  - name: highground-secrets
+    literals:
+      - JWT_SECRET=local-development-only-secret

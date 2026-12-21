@@ -1,0 +1,134 @@
+# MongoDB (NoSQL document database) as a 3-member REPLICA SET, for high availability.
+#   * mongo-0, mongo-1, mongo-2 each keep a full copy of the data on their own
+#     persistent disk, preferably on different nodes.
+#   * One member is PRIMARY (takes writes); the others are SECONDARIES. If the
+#     primary's pod or node fails, the remaining two elect a new primary in
+#     about 10 seconds and the app keeps working.
+# Each microservice uses its OWN database inside the replica set:
+#   highground_auth, highground_hazards, highground_safety, highground_help
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo
+  labels: {app: mongo}
+spec:
+  clusterIP: None                  # headless: gives each pod a stable DNS name (mongo-0.mongo, ...)
+  publishNotReadyAddresses: true   # members must find each other before the replica set exists
+  selector: {app: mongo}
+  ports:
+    - port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo
+  labels: {app: mongo, tier: database}
+spec:
+  serviceName: mongo
+  replicas: 3
+  podManagementPolicy: Parallel    # start all three members at once
+  selector:
+    matchLabels: {app: mongo}
+  template:
+    metadata:
+      labels: {app: mongo, tier: database}
+    spec:
+      affinity:
+        podAntiAffinity:           # prefer one member per node, so one node failure loses only one copy
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {app: mongo}
+      containers:
+        - name: mongo
+          image: mongo:7.0
+          # --replSet rs0: join the replica set "rs0"; --bind_ip_all: accept connections from other pods;
+          # --wiredTigerCacheSizeGB 0.25: small cache so 3 members fit on small nodes.
+          args: ["--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.25"]
+          ports:
+            - containerPort: 27017
+          volumeMounts:
+            - name: mongo-data
+              mountPath: /data/db
+          readinessProbe:
+            exec:
+              command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: 27017}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+  volumeClaimTemplates:
+    - metadata:
+        name: mongo-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+---
+# One-off Job that creates the replica set once all three members are up.
+# Safe to run again: if the replica set already exists, it does nothing.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mongo-init-replicaset
+spec:
+  backoffLimit: 20
+  template:
+    metadata:
+      labels: {app: mongo-init}
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: init
+          image: mongo:7.0
+          command:
+            - bash
+            - -c
+            - |
+              # Wait until every member answers.
+              for host in mongo-0.mongo mongo-1.mongo mongo-2.mongo; do
+                until mongosh --quiet --host "$host" --eval "db.adminCommand('ping').ok" >/dev/null 2>&1; do
+                  echo "waiting for $host"; sleep 3
+                done
+              done
+              # Create the replica set unless it already exists.
+              mongosh --quiet --host mongo-0.mongo --eval '
+                try {
+                  rs.status();
+                  print("replica set already initialised");
+                } catch (e) {
+                  rs.initiate({_id: "rs0", members: [
+                    {_id: 0, host: "mongo-0.mongo:27017"},
+                    {_id: 1, host: "mongo-1.mongo:27017"},
+                    {_id: 2, host: "mongo-2.mongo:27017"}
+                  ]});
+                  print("replica set rs0 created");
+                }'
+---
+# Keep at least 2 of the 3 members running during planned maintenance (a majority
+# is needed to have a primary).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: mongo}
+spec:
+  minAvailable: 2
+  selector: {matchLabels: {app: mongo}}
+---
+# Settings shared by the microservices. The client is given all three members
+# and the replica set name, so it automatically follows whichever member is primary.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: highground-config
+data:
+  MONGO_URL: "mongodb://mongo-0.mongo:27017,mongo-1.mongo:27017,mongo-2.mongo:27017/?replicaSet=rs0"

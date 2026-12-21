@@ -1,0 +1,69 @@
+# Automatic scaling and disruption protection.
+#
+# HorizontalPodAutoscaler (HPA): adds pods when average CPU goes above 60% of the
+# CPU each pod requested, and removes them when load drops (min 2, max 6).
+# During a flood, traffic spikes hit the frontend and the hazard map hardest.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: frontend
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: frontend}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 60}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hazards
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: hazards}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 60}
+---
+# PodDisruptionBudgets: during planned maintenance (e.g. a node upgrade or
+# `kubectl drain`), Kubernetes must keep at least 1 pod of each service running.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: frontend}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: frontend}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: auth}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: auth}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: hazards}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: hazards}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: safety}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: safety}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: help}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: help}}

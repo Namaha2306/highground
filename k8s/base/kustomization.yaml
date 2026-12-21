@@ -1,0 +1,15 @@
+# Everything HighGround needs, deployed into its own namespace.
+# Don't apply this folder directly: use k8s/local (laptop) or k8s/gke (Google Cloud),
+# which add the secret and the right image locations.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: highground
+resources:
+  - namespace.yaml
+  - mongo.yaml
+  - auth.yaml
+  - hazards.yaml
+  - safety.yaml
+  - help.yaml
+  - frontend.yaml
+  - autoscaling.yaml
